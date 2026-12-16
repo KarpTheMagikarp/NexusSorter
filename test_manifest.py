@@ -1,0 +1,195 @@
+"""
+the manifest is the only thing an engine importer trusts, so this is where
+the path-escape, bad-name and clash cases get pinned down. pure python, no
+maya stubs needed since manifest.py never imports either app.
+"""
+import json
+import os
+
+import pytest
+
+from nexus_sorter import manifest as mf
+
+
+def _export(tmp_path, assets, files=None):
+    root = tmp_path / "NexusExport_demo"
+    root.mkdir()
+    for rel, data in (files or {}).items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    m = mf.new_manifest("demo.mb", "2027", "cm", "y", unsaved=False)
+    m["assets"] = assets
+    mf.write_manifest(str(root), m)
+    return root, m
+
+
+def _asset(name="SM_Cart", cat="Props", rel="Props/SM_Cart.fbx", kind="static", **extra):
+    extra.setdefault("source", f"|GRP_02_PROPS|{name}")
+    return dict(name=name, category=cat, kind=kind, file=rel, **extra)
+
+
+@pytest.mark.parametrize("group, folder", [
+    ("GRP_01_CHARACTERS", "Characters"),
+    ("GRP_05_LIGHTING", "Lighting"),
+    ("GRP_04_VFX", "Vfx"),
+    ("Custom_Stuff", "CustomStuff"),
+])
+def test_category_folder(group, folder):
+    assert mf.category_folder(group) == folder
+
+
+@pytest.mark.parametrize("maya, unreal", [
+    ("cloud:Mesh", "Mesh"),
+    ("|GRP_02_PROPS|SM_Cart", "SM_Cart"),
+    ("a:b:SM_Rock 01", "SM_Rock_01"),
+    ("caf\u00e9_table", "caf_table"),
+    (":::", "Unnamed"),
+])
+def test_asset_name_strips_namespace_and_illegal_chars(maya, unreal):
+    assert mf.asset_name(maya) == unreal
+    assert mf.is_legal_asset_name(mf.asset_name(maya))
+
+
+def test_good_manifest_round_trips(tmp_path):
+    root, _ = _export(tmp_path, [_asset()], {"Props/SM_Cart.fbx": b"fbx"})
+    data, problems = mf.load_manifest(str(root / mf.MANIFEST_NAME))
+    assert problems == []
+    plan = mf.validate(data, str(root))
+    assert [a["name"] for a in plan["ok"]] == ["SM_Cart"]
+    assert plan["rejected"] == []
+
+
+def test_write_is_atomic_no_tmp_left(tmp_path):
+    root, _ = _export(tmp_path, [])
+    assert sorted(os.listdir(root)) == [mf.MANIFEST_NAME]
+
+
+@pytest.mark.parametrize("rel", [
+    "../outside.fbx",
+    "Props/../../outside.fbx",
+    "/etc/passwd",
+    "\\\\server\\share\\x.fbx",
+    "C:/Windows/x.fbx",
+    "",
+    ".",
+])
+def test_paths_that_escape_the_export_are_rejected(tmp_path, rel):
+    (tmp_path / "outside.fbx").write_bytes(b"x")
+    root, m = _export(tmp_path, [_asset(rel=rel)])
+    plan = mf.validate(m, str(root))
+    assert plan["ok"] == []
+    assert "outside the export folder" in plan["rejected"][0]["reason"]
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink") or os.name == "nt", reason="symlinks need admin on windows")
+def test_symlink_out_of_the_export_is_rejected(tmp_path):
+    (tmp_path / "secret.fbx").write_bytes(b"x")
+    root, m = _export(tmp_path, [_asset(rel="Props/SM_Cart.fbx")])
+    (root / "Props").mkdir()
+    os.symlink(tmp_path / "secret.fbx", root / "Props" / "SM_Cart.fbx")
+    assert "outside the export folder" in mf.validate(m, str(root))["rejected"][0]["reason"]
+
+
+@pytest.mark.parametrize("bad", [
+    dict(name="SM Cart"),
+    dict(name="../SM_Cart"),
+    dict(name=None),
+    dict(cat="Props/Sub"),
+    dict(kind="animation"),
+])
+def test_bad_fields_are_rejected_with_a_reason(tmp_path, bad):
+    entry = _asset()
+    entry.update({"category" if k == "cat" else k: v for k, v in bad.items()})
+    root, m = _export(tmp_path, [entry], {"Props/SM_Cart.fbx": b"fbx"})
+    plan = mf.validate(m, str(root))
+    assert plan["ok"] == [] and plan["rejected"][0]["reason"]
+
+
+def test_missing_file_is_rejected(tmp_path):
+    root, m = _export(tmp_path, [_asset()])
+    assert "missing" in mf.validate(m, str(root))["rejected"][0]["reason"]
+
+
+def test_hash_mismatch_is_rejected(tmp_path):
+    root, m = _export(tmp_path, [_asset(sha256="0" * 64)], {"Props/SM_Cart.fbx": b"fbx"})
+    assert "hash mismatch" in mf.validate(m, str(root))["rejected"][0]["reason"]
+
+
+def test_matching_hash_passes(tmp_path):
+    root, m = _export(tmp_path, [], {"Props/SM_Cart.fbx": b"fbx"})
+    m["assets"] = [_asset(sha256=mf.sha256(str(root / "Props/SM_Cart.fbx")))]
+    assert len(mf.validate(m, str(root))["ok"]) == 1
+
+
+def test_name_clash_flags_both_instead_of_picking_one(tmp_path):
+    files = {"Characters/Mesh.fbx": b"a", "Characters/Mesh_1.fbx": b"b"}
+    assets = [
+        _asset(name="Mesh", cat="Characters", rel="Characters/Mesh.fbx", source="cloud:Mesh"),
+        _asset(name="mesh", cat="Characters", rel="Characters/Mesh_1.fbx", source="knight:mesh"),
+    ]
+    root, m = _export(tmp_path, assets, files)
+    plan = mf.validate(m, str(root))
+    assert plan["ok"] == []
+    assert len(plan["rejected"]) == 2
+    assert all("cloud:Mesh" in r["reason"] and "knight:mesh" in r["reason"] for r in plan["rejected"])
+
+
+def test_same_name_in_different_categories_is_fine(tmp_path):
+    files = {"Props/Rock.fbx": b"a", "Environment/Rock.fbx": b"b"}
+    assets = [_asset(name="Rock", rel="Props/Rock.fbx"),
+              _asset(name="Rock", cat="Environment", rel="Environment/Rock.fbx")]
+    root, m = _export(tmp_path, assets, files)
+    assert len(mf.validate(m, str(root))["ok"]) == 2
+
+
+def test_one_bad_entry_doesnt_hide_the_good_ones(tmp_path):
+    root, m = _export(tmp_path, [_asset(), "garbage", _asset(name="SM Bad")], {"Props/SM_Cart.fbx": b"fbx"})
+    plan = mf.validate(m, str(root))
+    assert [a["name"] for a in plan["ok"]] == ["SM_Cart"]
+    assert len(plan["rejected"]) == 2
+
+
+@pytest.mark.parametrize("content, why", [
+    ("{not json", "isn't valid JSON"),
+    ("[]", "JSON object"),
+    (json.dumps({"schema": 99, "assets": []}), "schema 99"),
+    (json.dumps({"schema": 1}), "no asset list"),
+])
+def test_broken_manifests_explain_themselves(tmp_path, content, why):
+    p = tmp_path / mf.MANIFEST_NAME
+    p.write_text(content, encoding="utf-8")
+    data, problems = mf.load_manifest(str(p))
+    assert data is None and why in problems[0]
+
+
+def test_bom_from_notepad_still_loads(tmp_path):
+    p = tmp_path / mf.MANIFEST_NAME
+    p.write_bytes(b"\xef\xbb\xbf" + json.dumps({"schema": 1, "assets": []}).encode())
+    assert mf.load_manifest(str(p))[1] == []
+
+
+def test_onedrive_detected_from_env(tmp_path, monkeypatch):
+    od = tmp_path / "OneDrive - School"
+    od.mkdir()
+    monkeypatch.setenv("OneDrive", str(od))
+    assert mf.onedrive_root(str(od / "Exports" / "x")) == str(od)
+
+
+def test_onedrive_detected_from_folder_name_without_env(tmp_path, monkeypatch):
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        monkeypatch.delenv(var, raising=False)
+    assert mf.onedrive_root(str(tmp_path / "OneDrive" / "Documents" / "x")) is not None
+    assert mf.onedrive_root(str(tmp_path / "Exports")) is None
+
+
+def test_onedrive_env_prefix_doesnt_match_a_sibling(tmp_path, monkeypatch):
+    monkeypatch.setenv("OneDrive", str(tmp_path / "Drive"))
+    assert mf.onedrive_root(str(tmp_path / "DriveBackups" / "x")) is None
+
+
+def test_too_long_counts_the_overflow(tmp_path):
+    short = str(tmp_path / "a")
+    assert mf.too_long(short) == 0
+    long_path = os.path.join(str(tmp_path), "x" * 300)
+    assert mf.too_long(long_path) == len(os.path.abspath(long_path)) - mf.WIN_MAX_PATH
