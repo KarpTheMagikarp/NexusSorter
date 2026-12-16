@@ -314,6 +314,15 @@ def run(export_folder: str = "", root: str = DEFAULT_ROOT, dry_run: bool = False
     return report
 
 
+def import_latest() -> dict:
+    """the menu's main entry: whatever Maya exported last, preview first as always"""
+    folder, problem = mf.read_handoff()
+    if problem:
+        unreal.EditorDialog.show_message("Nexus import", problem, unreal.AppMsgType.OK)
+        return {}
+    return run(folder)
+
+
 if __name__ == "__main__":
     # py "nexus_unreal_import.py" "C:/exports/NexusExport_..." skips the folder picker
     run(sys.argv[1] if len(sys.argv) > 1 else "")

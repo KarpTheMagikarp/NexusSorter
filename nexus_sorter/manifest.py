@@ -138,6 +138,39 @@ def sha256(path: str, chunk: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
+def handoff_path() -> str:
+    """where Export leaves a pointer to its latest folder, so an engine-side
+    importer can offer "import latest" without anyone hunting for a path.
+    LOCALAPPDATA on Windows since it never roams through OneDrive"""
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "NexusSorter", "last_export.json")
+
+
+def write_handoff(folder: str) -> None:
+    path = handoff_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"folder": os.path.abspath(folder),
+                   "written": datetime.datetime.now().isoformat(timespec="seconds")}, f)
+    os.replace(tmp, path)
+
+
+def read_handoff() -> tuple[Optional[str], Optional[str]]:
+    """(folder, problem). the pointer is just a hint, so a folder that's been
+    moved or deleted since gets a plain explanation instead of a crash"""
+    try:
+        with open(handoff_path(), "r", encoding="utf-8-sig") as f:
+            folder = json.load(f).get("folder")
+    except OSError:
+        return None, "No Nexus export yet on this PC. Hit Export for Engine in Maya first."
+    except (ValueError, AttributeError):
+        return None, "The last-export pointer is unreadable. Export again from Maya."
+    if not isinstance(folder, str) or not os.path.isfile(os.path.join(folder, MANIFEST_NAME)):
+        return None, f"The last export ({folder}) isn't there anymore. Export again or pick a folder."
+    return folder, None
+
+
 def new_manifest(scene: str, maya_version: str, units: str, up_axis: str, unsaved: bool) -> dict[str, Any]:
     return {
         "schema": SCHEMA_VERSION,

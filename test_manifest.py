@@ -239,3 +239,30 @@ def test_pivot_offset_bails_when_it_cant_be_sure(bounds, axis):
 ])
 def test_scale_warning(bounds, category, flagged):
     assert bool(mf.scale_warning(bounds, category)) is flagged
+
+
+def test_handoff_round_trip(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    root, _ = _export(tmp_path, [])
+    mf.write_handoff(str(root))
+    assert mf.read_handoff() == (os.path.abspath(str(root)), None)
+
+
+def test_handoff_missing_says_export_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "empty"))
+    folder, problem = mf.read_handoff()
+    assert folder is None and "Export for Engine" in problem
+
+
+def test_handoff_to_a_deleted_export_explains_itself(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    mf.write_handoff(str(tmp_path / "gone"))
+    folder, problem = mf.read_handoff()
+    assert folder is None and "isn't there anymore" in problem
+
+
+def test_handoff_garbage_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    os.makedirs(tmp_path / "NexusSorter")
+    (tmp_path / "NexusSorter" / "last_export.json").write_text("[1, 2", encoding="utf-8")
+    assert "unreadable" in mf.read_handoff()[1]

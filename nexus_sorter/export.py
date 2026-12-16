@@ -237,7 +237,13 @@ def export_scene(root: str, progress: Optional[ProgressFn] = None) -> dict[str, 
         assets, skipped = collect()
         if not assets:
             raise ExportError("Nothing sorted to export yet. Run Analyze and Commit first.")
-        return run_export(root, assets, skipped, scene_info(), write_fbx, progress)
+        result = run_export(root, assets, skipped, scene_info(), write_fbx, progress)
+        try:
+            mf.write_handoff(result["folder"])
+        except OSError:
+            # the export itself is done and fine, the pointer is only a shortcut
+            pass
+        return result
     finally:
         live = [s for s in selection if cmds.objExists(s)]
         if live:
