@@ -37,7 +37,9 @@ def category_folder(group: str) -> str:
     """GRP_01_CHARACTERS -> Characters. anything not shaped like a Nexus
     group passes through title-cased instead of being dropped"""
     m = _GROUP_RE.match(group)
-    return (m.group(1) if m else group).replace("_", " ").title().replace(" ", "")
+    words = (m.group(1) if m else group).split("_")
+    # short all-caps words are acronyms, VFX shouldn't come out as Vfx
+    return "".join(w if w.isupper() and len(w) <= 3 else w.title() for w in words if w)
 
 
 def asset_name(maya_name: str) -> str:
@@ -62,6 +64,32 @@ def unreal_name(name: str, kind: str) -> str:
     stem = "".join(p[:1].upper() + p[1:] for p in parts) or "_".join(tail) or "Asset"
     prefix = "SK" if kind == "skeletal" else "SM"
     return "_".join([f"{prefix}_{stem}"] + (tail if parts else []))
+
+
+def pivot_offset(bounds: list, up_axis: str) -> Optional[tuple[float, float, float]]:
+    """the Unreal-space translation that puts a frozen mesh's pivot at its
+    bottom center instead of back at the Maya world origin. Unreal reads a
+    Y-up FBX as (x, z, y), checked against a real 5.9 import. Z-up scenes
+    return None and keep Maya's pivot, since that mapping isn't verified yet"""
+    if not bounds or len(bounds) != 6 or up_axis.lower() != "y":
+        return None
+    x0, y0, z0, x1, _, z1 = bounds
+    return (-(x0 + x1) / 2.0, -(z0 + z1) / 2.0, -y0)
+
+
+def scale_warning(bounds: list, category: str) -> Optional[str]:
+    """catches the classic units mix-up (a character modeled in meters in a cm
+    scene comes into Unreal 1.8 cm tall) before someone drags it into a level"""
+    if not bounds or len(bounds) != 6:
+        return None
+    biggest = max(bounds[3] - bounds[0], bounds[4] - bounds[1], bounds[5] - bounds[2])
+    if category.lower() == "characters" and biggest < 30:
+        return f"only {biggest:.2f} cm tall for a character, check the Maya scene units"
+    if biggest < 1:
+        return f"only {biggest:.2f} cm across, check the Maya scene units"
+    if biggest > 100000:
+        return f"{biggest / 100:.0f} m across, check the Maya scene units"
+    return None
 
 
 def is_legal_asset_name(name: str) -> bool:

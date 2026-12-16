@@ -32,7 +32,8 @@ def _asset(name="SM_Cart", cat="Props", rel="Props/SM_Cart.fbx", kind="static", 
 @pytest.mark.parametrize("group, folder", [
     ("GRP_01_CHARACTERS", "Characters"),
     ("GRP_05_LIGHTING", "Lighting"),
-    ("GRP_04_VFX", "Vfx"),
+    ("GRP_04_VFX", "VFX"),
+    ("GRP_06_UI_ICONS", "UIIcons"),
     ("Custom_Stuff", "CustomStuff"),
 ])
 def test_category_folder(group, folder):
@@ -211,3 +212,30 @@ def test_too_long_counts_the_overflow(tmp_path):
 def test_unreal_name_follows_ue_prefix_convention(name, kind, expected):
     assert mf.unreal_name(name, kind) == expected
     assert mf.is_legal_asset_name(mf.unreal_name(name, kind))
+
+
+def test_pivot_offset_matches_unreals_y_up_mapping():
+    # Pr_cart from the demo scene, Unreal 5.9 put it at x 148..469, y 351..558, z 0..96
+    off = mf.pivot_offset([148.6186, 0.0, 351.0847, 468.8997, 95.9517, 557.5684], "y")
+    assert off == pytest.approx((-308.75915, -454.32655, 0.0))
+
+
+def test_pivot_offset_lifts_a_mesh_sitting_below_ground():
+    assert mf.pivot_offset([-1, -5, -1, 1, 5, 1], "y") == (0.0, 0.0, 5)
+
+
+@pytest.mark.parametrize("bounds, axis", [([0, 0, 0, 1, 1, 1], "z"), ([], "y"), (None, "y"), ([1, 2, 3], "y")])
+def test_pivot_offset_bails_when_it_cant_be_sure(bounds, axis):
+    assert mf.pivot_offset(bounds, axis) is None
+
+
+@pytest.mark.parametrize("bounds, category, flagged", [
+    ([-0.52, 0.0, -0.26, 0.57, 1.76, 0.39], "Characters", True),
+    ([-50, 0, -20, 50, 176, 20], "Characters", False),
+    ([0, 0, 0, 0.5, 0.5, 0.5], "Props", True),
+    ([0, 0, 0, 3, 3, 3], "Props", False),
+    ([0, 0, 0, 200000, 10, 10], "Environment", True),
+    (None, "Props", False),
+])
+def test_scale_warning(bounds, category, flagged):
+    assert bool(mf.scale_warning(bounds, category)) is flagged

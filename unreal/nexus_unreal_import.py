@@ -17,6 +17,7 @@ import importlib.util
 import json
 import os
 import re
+import sys
 
 import unreal
 
@@ -79,7 +80,7 @@ def plan(export_folder: str, root: str = DEFAULT_ROOT, ue_naming: bool = True) -
     """everything the import would do, computed without changing a thing"""
     blockers, warnings = environment_problems(export_folder, root)
     out = {"folder": export_folder, "root": root, "blockers": blockers, "warnings": warnings,
-           "import": [], "exists": [], "rejected": [], "not_exported": []}
+           "import": [], "exists": [], "rejected": [], "not_exported": [], "scale": [], "source": {}}
     if blockers:
         return out
     data, problems = mf.load_manifest(os.path.join(export_folder, mf.MANIFEST_NAME))
@@ -113,7 +114,13 @@ def plan(export_folder: str, root: str = DEFAULT_ROOT, ue_naming: bool = True) -
             out["rejected"].append({"name": entry["name"], "reason": (
                 f"{on_disk} would be {mf.too_long(on_disk)} characters over the Windows path limit")})
             continue
-        item = dict(entry, unreal_name=name, dest=dest, asset_path=asset_path)
+        # skeletal meshes keep their authored root, moving the mesh off its
+        # skeleton's origin would break every animation made for it later
+        offset = None if entry["kind"] == "skeletal" else mf.pivot_offset(entry.get("bounds"), out["source"].get("up_axis", ""))
+        scale = mf.scale_warning(entry.get("bounds"), entry["category"])
+        if scale:
+            out["scale"].append({"name": name, "reason": scale})
+        item = dict(entry, unreal_name=name, dest=dest, asset_path=asset_path, offset=offset)
         claimed[key] = item
         out["import"].append(item)
     return out
@@ -127,7 +134,10 @@ def describe(p: dict) -> str:
     by_cat = {}
     for e in p["import"]:
         by_cat.setdefault(e["dest"], []).append(e)
-    lines.append(f"Import {len(p['import'])} asset(s) from {os.path.basename(p['folder'])}:")
+    if p["import"]:
+        lines.append(f"Import {len(p['import'])} asset(s) from {os.path.basename(p['folder'])}:")
+    else:
+        lines.append(f"Nothing new to import from {os.path.basename(p['folder'])}.")
     for dest in sorted(by_cat):
         kinds = sorted({e["kind"] for e in by_cat[dest]})
         lines.append(f"  {dest}  ({len(by_cat[dest])}, {' + '.join(kinds)})")
@@ -139,70 +149,76 @@ def describe(p: dict) -> str:
         lines.append(f"\nNeeds a human ({len(p['rejected'])}):")
         lines += [f"  - {r['name']}: {r['reason']}" for r in p["rejected"][:8]]
         lines += [f"  ...and {len(p['rejected']) - 8} more"] if len(p["rejected"]) > 8 else []
+    if p["scale"]:
+        lines.append(f"\nImports fine, but check the scale ({len(p['scale'])}):")
+        lines += [f"  - {r['name']}: {r['reason']}" for r in p["scale"][:8]]
     if p["not_exported"]:
         lines.append(f"\nLeft out on the Maya side: {len(p['not_exported'])} (lights, referenced, etc, see the manifest)")
+    if p["import"] and str(p["source"].get("up_axis", "")).lower() != "y":
+        lines.append("\nThis scene is Z-up, so pivots stay where Maya had them.")
     if p["warnings"]:
         lines += ["\nHeads up:"] + [f"  - {w}" for w in p["warnings"]]
     return "\n".join(lines)
 
 
-def _fbx_task(entry: dict) -> unreal.AssetImportTask:
-    task = unreal.AssetImportTask()
-    task.set_editor_property("filename", entry["path"])
-    task.set_editor_property("destination_path", entry["dest"])
-    task.set_editor_property("destination_name", entry["unreal_name"])
-    task.set_editor_property("automated", True)
-    task.set_editor_property("replace_existing", False)
-    task.set_editor_property("save", False)
-    return task
+def _interchange_pipeline(entry: dict):
+    pipe = unreal.InterchangeGenericAssetsPipeline()
+    skeletal = entry["kind"] == "skeletal"
+    # every asset gets its own folder by category already, Interchange's
+    # StaticMeshes/ and SkeletalMeshes/ sub-folders would just nest it again
+    pipe.set_editor_property("asset_type_sub_folders", False)
+    common = pipe.get_editor_property("common_meshes_properties")
+    common.set_editor_property("force_all_mesh_as_type", unreal.InterchangeForceMeshType.IFMT_SKELETAL_MESH
+                               if skeletal else unreal.InterchangeForceMeshType.IFMT_STATIC_MESH)
+    # Maya's lambert1 and friends would land as one junk material per asset,
+    # the project's real materials are the artist's call
+    materials = pipe.get_editor_property("material_pipeline")
+    materials.set_editor_property("import_materials", False)
+    materials.get_editor_property("texture_pipeline").set_editor_property("import_textures", False)
+    pipe.get_editor_property("animation_pipeline").set_editor_property("import_animations", False)
+    if entry.get("offset"):
+        pipe.set_editor_property("import_offset_translation", unreal.Vector(*entry["offset"]))
+    return pipe
 
 
-def _classic_options(entry: dict) -> unreal.FbxImportUI:
+def _classic_options(entry: dict):
+    """pre-Interchange 5.x path, same settings through the old FbxImportUI"""
     ui = unreal.FbxImportUI()
     skeletal = entry["kind"] == "skeletal"
     ui.set_editor_property("import_mesh", True)
     ui.set_editor_property("import_as_skeletal", skeletal)
     ui.set_editor_property("mesh_type_to_import",
                            unreal.FBXImportType.FBXIT_SKELETAL_MESH if skeletal else unreal.FBXImportType.FBXIT_STATIC_MESH)
+    ui.set_editor_property("automated_import_should_detect_type", False)
     ui.set_editor_property("import_animations", False)
-    # Maya's lambert1 and friends would otherwise land as one junk material
-    # per asset, the project's own materials are the artist's call
     ui.set_editor_property("import_materials", False)
     ui.set_editor_property("import_textures", False)
-    if skeletal:
-        ui.skeletal_mesh_import_data.set_editor_property("import_morph_targets", True)
-    else:
-        ui.static_mesh_import_data.set_editor_property("combine_meshes", True)
+    if not skeletal:
+        data = ui.get_editor_property("static_mesh_import_data")
+        data.set_editor_property("combine_meshes", True)
+        if entry.get("offset"):
+            data.set_editor_property("import_translation", unreal.Vector(*entry["offset"]))
     return ui
 
 
-def _interchange_pipeline(entry: dict):
-    pipe = unreal.InterchangeGenericAssetsPipeline()
-    skeletal = entry["kind"] == "skeletal"
-    common = pipe.get_editor_property("common_meshes_properties")
-    common.set_editor_property("force_all_mesh_as_type",
-                               unreal.InterchangeForceMeshType.IFMT_SKELETAL_MESH if skeletal
-                               else unreal.InterchangeForceMeshType.IFMT_STATIC_MESH)
-    mesh = pipe.get_editor_property("mesh_pipeline")
-    mesh.set_editor_property("combine_static_meshes", True)
-    pipe.get_editor_property("material_pipeline").set_editor_property("import_materials", False)
-    anim = pipe.get_editor_property("animation_pipeline")
-    anim.set_editor_property("import_animations", False)
-    return pipe
-
-
-def _import_one(entry: dict, interchange: bool) -> list[str]:
-    task = _fbx_task(entry)
+def _import_one(entry: dict, interchange: bool) -> list:
     if interchange:
+        pipe = _interchange_pipeline(entry)
         params = unreal.ImportAssetParameters()
         params.set_editor_property("is_automated", True)
         params.set_editor_property("replace_existing", False)
-        params.get_editor_property("override_pipelines").append(_interchange_pipeline(entry))
+        params.set_editor_property("destination_name", entry["unreal_name"])
+        # held by path, so pipe has to stay alive until import_asset returns,
+        # which it does since the scripted import is synchronous
+        params.set_editor_property("override_pipelines", [unreal.SoftObjectPath(pipe.get_path_name())])
         source = unreal.InterchangeManager.create_source_data(entry["path"])
-        unreal.InterchangeManager.get_interchange_manager_scripted().import_asset(entry["dest"], source, params)
-    else:
-        task.set_editor_property("options", _classic_options(entry))
-        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+        return list(unreal.InterchangeManager.get_interchange_manager_scripted().import_asset(entry["dest"], source, params) or [])
+    task = unreal.AssetImportTask()
+    for key, value in (("filename", entry["path"]), ("destination_path", entry["dest"]),
+                       ("destination_name", entry["unreal_name"]), ("automated", True),
+                       ("replace_existing", False), ("save", False), ("options", _classic_options(entry))):
+        task.set_editor_property(key, value)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     return list(task.get_editor_property("imported_object_paths") or [])
 
 
@@ -248,11 +264,32 @@ def _write_report(report: dict) -> None:
 
 
 def _ask_folder() -> str:
-    # Unreal has no folder picker in Python, the one PySide or tkinter would
-    # give isn't guaranteed to exist, so this leans on the editor's own dialog
-    picked = unreal.DesktopPlatformBlueprintLibrary.open_directory_dialog("Pick a NexusExport_ folder") \
-        if hasattr(unreal, "DesktopPlatformBlueprintLibrary") else ""
-    return picked or ""
+    """the native Windows folder picker through ctypes. Unreal's Python ships
+    without Qt or a folder dialog, and tkinter isn't guaranteed either"""
+    if os.name != "nt":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    class BROWSEINFO(ctypes.Structure):
+        _fields_ = [("hwndOwner", wintypes.HWND), ("pidlRoot", ctypes.c_void_p), ("pszDisplayName", wintypes.LPWSTR),
+                    ("lpszTitle", wintypes.LPCWSTR), ("ulFlags", wintypes.UINT), ("lpfn", ctypes.c_void_p),
+                    ("lParam", wintypes.LPARAM), ("iImage", ctypes.c_int)]
+
+    shell32, ole32 = ctypes.windll.shell32, ctypes.windll.ole32
+    shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
+    shell32.SHGetPathFromIDListW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR]
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    name = ctypes.create_unicode_buffer(260)
+    # 0x41 = only real folders + the resizable new-style dialog
+    info = BROWSEINFO(None, None, name, "Pick a NexusExport_ folder", 0x41, None, 0, 0)
+    pidl = shell32.SHBrowseForFolderW(ctypes.byref(info))
+    if not pidl:
+        return ""
+    path = ctypes.create_unicode_buffer(32768)
+    ok = shell32.SHGetPathFromIDListW(pidl, path)
+    ole32.CoTaskMemFree(pidl)
+    return path.value if ok else ""
 
 
 def run(export_folder: str = "", root: str = DEFAULT_ROOT, dry_run: bool = False, confirm: bool = True) -> dict:
@@ -265,8 +302,7 @@ def run(export_folder: str = "", root: str = DEFAULT_ROOT, dry_run: bool = False
     unreal.log(text)
     if p["blockers"] or not p["import"] or dry_run:
         if confirm:
-            unreal.EditorDialog.show_message("Nexus import", text if p["import"] or p["blockers"]
-                                             else text + "\n\nNothing new to import.", unreal.AppMsgType.OK)
+            unreal.EditorDialog.show_message("Nexus import", text, unreal.AppMsgType.OK)
         return p
     if confirm:
         answer = unreal.EditorDialog.show_message("Nexus import", text + "\n\nImport now?", unreal.AppMsgType.YES_NO)
@@ -279,4 +315,5 @@ def run(export_folder: str = "", root: str = DEFAULT_ROOT, dry_run: bool = False
 
 
 if __name__ == "__main__":
-    run()
+    # py "nexus_unreal_import.py" "C:/exports/NexusExport_..." skips the folder picker
+    run(sys.argv[1] if len(sys.argv) > 1 else "")
