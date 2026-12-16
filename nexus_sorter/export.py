@@ -40,7 +40,7 @@ def collect() -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
         for node in cmds.listRelatives(root, children=True, type="transform", fullPath=True) or []:
             why = _not_exportable(cmds, node)
             if why:
-                skipped.append({"source": node, "reason": why})
+                skipped.append({"source": node, "why": why[0], "reason": why[1]})
                 continue
             meshes = _live_meshes(cmds, node)
             skinned = any(cmds.ls(cmds.listHistory(m, pruneDagObjects=True) or [], type="skinCluster") for m in meshes)
@@ -62,13 +62,14 @@ def _live_meshes(cmds, node: str) -> list[str]:
     return [s for s in shapes if not cmds.getAttr(s + ".intermediateObject")]
 
 
-def _not_exportable(cmds, node: str) -> Optional[str]:
+def _not_exportable(cmds, node: str) -> Optional[tuple[str, str]]:
+    """(short label for the summary line, the full reason for the manifest)"""
     if cmds.referenceQuery(node, isNodeReferenced=True):
-        return "referenced, export it from its source file"
+        return "referenced", "referenced, export it from its source file"
     if (cmds.lockNode(node, q=True, lock=True) or [False])[0]:
-        return "locked node"
+        return "locked", "locked node"
     if not _live_meshes(cmds, node):
-        return "no geometry (lights, cameras and empty groups don't export)"
+        return "no geometry", "no geometry (lights, cameras and empty groups don't export)"
     return None
 
 
@@ -112,6 +113,18 @@ def preflight(root: str) -> tuple[list[str], list[str]]:
     return blockers, warnings
 
 
+def left_out_summary(not_exported: list[dict[str, str]]) -> str:
+    """"2 left out (no geometry)" instead of a generic list of every reason that could happen"""
+    if not not_exported:
+        return ""
+    counts: dict[str, int] = {}
+    for item in not_exported:
+        why = item.get("why", "see manifest")
+        counts[why] = counts.get(why, 0) + 1
+    parts = [why if len(counts) == 1 else f"{n} {why}" for why, n in counts.items()]
+    return f"{len(not_exported)} left out ({', '.join(parts)})"
+
+
 def export_folder_name(scene: str, now: Optional[datetime.datetime] = None) -> str:
     stem = os.path.splitext(os.path.basename(scene))[0] if scene and scene != "untitled" else "untitled"
     return f"NexusExport_{mf.asset_name(stem)}_{(now or datetime.datetime.now()):%Y%m%d_%H%M%S}"
@@ -153,7 +166,7 @@ def run_export(
             if progress and progress(i, len(assets), asset) is False:
                 raise ExportError("Export cancelled, nothing was written.")
             if mf.too_long(path):
-                m["not_exported"].append({"source": a["node"], "reason": (
+                m["not_exported"].append({"source": a["node"], "why": "path too long", "reason": (
                     f"path would be {mf.too_long(path)} characters over the Windows limit, "
                     "export to a shorter folder")})
                 continue
@@ -175,6 +188,7 @@ def run_export(
         shutil.rmtree(tmp, ignore_errors=True)
         raise
 
+    final = os.path.normpath(final)
     plan = mf.validate(m, final)
     return {"folder": final, "manifest": m, "clashes": plan["rejected"]}
 

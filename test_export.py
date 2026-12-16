@@ -134,3 +134,20 @@ def test_preflight_blocks_low_disk(tmp_path, monkeypatch):
     monkeypatch.setattr(ex.shutil, "disk_usage", lambda p: type("U", (), {"free": 10 * 1024 * 1024})())
     blockers, _ = ex.preflight(str(tmp_path))
     assert any("MB free" in b for b in blockers)
+
+
+@pytest.mark.parametrize("items, text", [
+    ([], ""),
+    ([{"why": "no geometry"}, {"why": "no geometry"}], "2 left out (no geometry)"),
+    ([{"why": "referenced"}, {"why": "locked"}, {"why": "referenced"}], "3 left out (2 referenced, 1 locked)"),
+    ([{"reason": "old export without a label"}], "1 left out (see manifest)"),
+])
+def test_left_out_summary_names_the_actual_reasons(items, text):
+    assert ex.left_out_summary(items) == text
+
+
+def test_long_path_skips_are_labelled(tmp_path):
+    deep = tmp_path / ("d" * 200)
+    deep.mkdir()
+    out = ex.run_export(str(deep), [_asset("|GRP_02_PROPS|" + "x" * 80)], [], INFO, _fake_fbx, now=NOW)
+    assert out["manifest"]["not_exported"][0]["why"] == "path too long"

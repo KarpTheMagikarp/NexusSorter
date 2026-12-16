@@ -242,6 +242,8 @@ class NexusSorterUI(MayaQWidgetDockableMixin, QtWidgets.QMainWindow):
         self.feedback_label.setTextFormat(QtCore.Qt.RichText)
         self.feedback_label.setWordWrap(True)
         self.feedback_label.setStyleSheet("padding: 2px 4px;")
+        # only Export's summary carries a link (open folder), nothing else puts one in here
+        self.feedback_label.setOpenExternalLinks(True)
         layout.addWidget(self.feedback_label)
 
         btn_layout = QtWidgets.QHBoxLayout()
@@ -1789,17 +1791,21 @@ class NexusSorterUI(MayaQWidgetDockableMixin, QtWidgets.QMainWindow):
             self.commit_btn.setEnabled(was_commit_enabled)
 
         m = result["manifest"]
-        summary = f"Exported {len(m['assets'])} assets to {result['folder']}."
-        if m["not_exported"]:
-            summary += f" {len(m['not_exported'])} left out (lights, referenced, too-long paths), listed in the manifest."
+        folder = result["folder"]
+        link = QtCore.QUrl.fromLocalFile(folder).toString()
+        summary = (f"Exported {len(m['assets'])} assets to {os.path.basename(folder)} "
+                   f'(<a href="{link}">open folder</a>).')
+        left_out = export.left_out_summary(m["not_exported"])
+        if left_out:
+            summary += f" {left_out}, listed in the manifest."
         if result["clashes"]:
             summary += f" {len(result['clashes'])} share a name with another asset and will be flagged on import."
         if m["source"]["unsaved_changes"]:
-            summary += " The scene had unsaved changes, so this is what's in Maya right now."
+            summary += " Scene wasn't saved yet, so this is what's in Maya right now."
         tone = self.COLOR_WARN if (result["clashes"] or m["not_exported"]) else self.COLOR_GOOD
         self._set_feedback(summary, tone)
         self.statusBar().showMessage("Export done.")
-        logger.info(f"Export written to {result['folder']}")
+        logger.info(f"Export written to {folder}")
 
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         # clears the tree's row highlight when focus leaves it. the
