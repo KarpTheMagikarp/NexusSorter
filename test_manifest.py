@@ -193,3 +193,21 @@ def test_too_long_counts_the_overflow(tmp_path):
     assert mf.too_long(short) == 0
     long_path = os.path.join(str(tmp_path), "x" * 300)
     assert mf.too_long(long_path) == len(os.path.abspath(long_path)) - mf.WIN_MAX_PATH
+
+
+@pytest.mark.parametrize("name, kind, expected", [
+    ("Pr_medium_rock_02", "static", "SM_MediumRock_02"),
+    ("Env_stylized_rock_41", "static", "SM_StylizedRock_41"),
+    ("Pr_cart", "static", "SM_Cart"),
+    ("Ch_mesh", "static", "SM_Mesh"),
+    ("Knight_Rig", "skeletal", "SK_KnightRig"),
+    ("Fx_smoke_card", "static", "SM_SmokeCard"),
+    ("SM_Cart", "static", "SM_Cart"),
+    ("SK_Hero_01", "skeletal", "SK_Hero_01"),
+    ("Pr_box_1_2", "static", "SM_Box_1_2"),
+    ("Pr_01", "static", "SM_01"),
+    ("crate", "static", "SM_Crate"),
+])
+def test_unreal_name_follows_ue_prefix_convention(name, kind, expected):
+    assert mf.unreal_name(name, kind) == expected
+    assert mf.is_legal_asset_name(mf.unreal_name(name, kind))

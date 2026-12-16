@@ -47,6 +47,23 @@ def asset_name(maya_name: str) -> str:
     return re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9_]", "_", short)).strip("_") or "Unnamed"
 
 
+_CATEGORY_PREFIX_RE = re.compile(r"^(?:ch|pr|env|fx|lt|sm|sk)_", re.IGNORECASE)
+
+
+def unreal_name(name: str, kind: str) -> str:
+    """Pr_medium_rock_02 -> SM_MediumRock_02. the folder already says Props,
+    so the Nexus category prefix gives way to Unreal's asset type prefix,
+    and trailing numbers stay split off the way UE style guides keep them"""
+    body = _CATEGORY_PREFIX_RE.sub("", name) or name
+    parts = [p for p in body.split("_") if p]
+    tail = []
+    while parts and parts[-1].isdigit():
+        tail.insert(0, parts.pop())
+    stem = "".join(p[:1].upper() + p[1:] for p in parts) or "_".join(tail) or "Asset"
+    prefix = "SK" if kind == "skeletal" else "SM"
+    return "_".join([f"{prefix}_{stem}"] + (tail if parts else []))
+
+
 def is_legal_asset_name(name: str) -> bool:
     return bool(_LEGAL_NAME_RE.match(name or ""))
 
