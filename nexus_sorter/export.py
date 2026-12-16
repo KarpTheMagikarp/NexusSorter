@@ -85,7 +85,7 @@ def scene_info() -> dict[str, Any]:
     }
 
 
-def preflight(root: str, unsaved: bool = False) -> tuple[list[str], list[str]]:
+def preflight(root: str) -> tuple[list[str], list[str]]:
     """(blockers, warnings). blockers stop the export before a single byte is
     written, warnings are the user's call"""
     blockers, warnings = [], []
@@ -109,9 +109,6 @@ def preflight(root: str, unsaved: bool = False) -> tuple[list[str], list[str]]:
     if od:
         warnings.append(f"That folder syncs to OneDrive ({od}). Files can be locked mid-sync or left "
                         "cloud-only, which breaks the Unreal import. A local folder is safer.")
-    if unsaved:
-        warnings.append("The scene has unsaved changes. The export uses what's in Maya right now, "
-                        "and the manifest notes it wasn't saved.")
     return blockers, warnings
 
 
@@ -205,6 +202,8 @@ def write_fbx(node: str, path: str, kind: str) -> None:
     skeletal = "true" if kind == "skeletal" else "false"
     for cmd in (
         "FBXResetExport",
+        # one log file line per asset buries the script editor on a 100+ asset export
+        "FBXExportGenerateLog -v false",
         "FBXExportInAscii -v false",
         "FBXExportConvertUnitString cm",
         "FBXExportSmoothingGroups -v true",

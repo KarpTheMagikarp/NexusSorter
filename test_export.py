@@ -115,13 +115,19 @@ def test_preflight_blocks_missing_folder(tmp_path):
     assert blockers and "doesn't exist" in blockers[0]
 
 
-def test_preflight_warns_on_onedrive_and_unsaved(tmp_path, monkeypatch):
+def test_preflight_warns_on_onedrive(tmp_path, monkeypatch):
     od = tmp_path / "OneDrive"
     od.mkdir()
     monkeypatch.setenv("OneDrive", str(od))
-    blockers, warnings = ex.preflight(str(od), unsaved=True)
+    blockers, warnings = ex.preflight(str(od))
     assert blockers == []
-    assert any("OneDrive" in w for w in warnings) and any("unsaved" in w for w in warnings)
+    assert any("OneDrive" in w for w in warnings)
+
+
+def test_preflight_is_quiet_on_a_normal_folder(tmp_path, monkeypatch):
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        monkeypatch.delenv(var, raising=False)
+    assert ex.preflight(str(tmp_path)) == ([], [])
 
 
 def test_preflight_blocks_low_disk(tmp_path, monkeypatch):

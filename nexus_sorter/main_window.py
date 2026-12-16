@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import datetime
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from .batch_processor import NexusBatchProcessor
 from .lifecycle import is_stray_category_folder
 from .delegates import DestinationDelegate, NexusCheckboxStyle, AssetCheckDelegate
 from .schema import PlanItem
+from . import export
 
 
 class _WrappingCheckboxLabel(QtWidgets.QLabel):
@@ -250,8 +252,16 @@ class NexusSorterUI(MayaQWidgetDockableMixin, QtWidgets.QMainWindow):
         self.commit_btn.setEnabled(False)
         self.commit_btn.clicked.connect(self.execute_commit)
 
+        # read-only on the scene, so it never needs a fresh Analyze the way
+        # Commit does. it exports whatever's already sorted
+        self.export_btn = QtWidgets.QPushButton("Export for Engine...")
+        self.export_btn.setToolTip("Writes one FBX per sorted asset plus a manifest an engine importer "
+                                   "can read. Doesn't change the scene.")
+        self.export_btn.clicked.connect(self.execute_export)
+
         btn_layout.addWidget(self.scan_btn)
         btn_layout.addWidget(self.commit_btn)
+        btn_layout.addWidget(self.export_btn)
         layout.addLayout(btn_layout)
 
         # purge drawer lives in this same window, collapsed by default.
@@ -781,6 +791,7 @@ class NexusSorterUI(MayaQWidgetDockableMixin, QtWidgets.QMainWindow):
         never get stuck disabled if something raises unexpectedly."""
         self.scan_btn.setEnabled(False)
         self.commit_btn.setEnabled(False)
+        self.export_btn.setEnabled(False)
         self.purge_threshold_spin.setEnabled(False)
         self.purge_confirm_checkbox.setEnabled(False)
         self.purge_execute_btn.setEnabled(False)
@@ -789,6 +800,7 @@ class NexusSorterUI(MayaQWidgetDockableMixin, QtWidgets.QMainWindow):
             yield
         finally:
             self.scan_btn.setEnabled(True)
+            self.export_btn.setEnabled(True)
             # NOT an unconditional True - if the bypass checkbox is
             # checked, the spinbox is supposed to stay disabled even
             # once this busy window ends (see _on_purge_bypass_toggled,
@@ -1725,6 +1737,69 @@ class NexusSorterUI(MayaQWidgetDockableMixin, QtWidgets.QMainWindow):
             self.statusBar().showMessage("Purge failed.")
         finally:
             self.commit_btn.setEnabled(was_commit_enabled)
+
+    EXPORT_ROOT_VAR = "nexusSorterExportRoot"
+
+    def execute_export(self) -> None:
+        start = cmds.optionVar(q=self.EXPORT_ROOT_VAR) if cmds.optionVar(exists=self.EXPORT_ROOT_VAR) else ""
+        root = QtWidgets.QFileDialog.getExistingDirectory(
+            self, "Export sorted assets to...", start or os.path.expanduser("~"))
+        if not root:
+            return
+        cmds.optionVar(sv=(self.EXPORT_ROOT_VAR, root))
+
+        blockers, warnings = export.preflight(root)
+        if blockers:
+            self._set_feedback(" ".join(blockers), self.COLOR_BAD)
+            return
+        if warnings:
+            answer = QtWidgets.QMessageBox.warning(
+                self, "Export for Engine", "\n\n".join(warnings) + "\n\nExport anyway?",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+            if answer != QtWidgets.QMessageBox.Yes:
+                return
+
+        progress = QtWidgets.QProgressDialog("Exporting...", "Cancel", 0, 1, self)
+        progress.setWindowTitle("Export for Engine")
+        progress.setWindowModality(QtCore.Qt.WindowModal)
+        progress.setMinimumDuration(400)
+
+        def tick(i: int, total: int, name: str) -> bool:
+            progress.setMaximum(max(total, 1))
+            progress.setValue(i)
+            progress.setLabelText(f"Exporting {name}")
+            QtWidgets.QApplication.processEvents()
+            return not progress.wasCanceled()
+
+        was_commit_enabled = self.commit_btn.isEnabled()
+        try:
+            with self._ui_busy():
+                result = export.export_scene(root, progress=tick)
+        except export.ExportError as err:
+            self._set_feedback(str(err), self.COLOR_NEUTRAL if "cancelled" in str(err) else self.COLOR_BAD)
+            return
+        except Exception as err:
+            # same artist-facing safety net as commit and purge. run_export
+            # already deleted its partial folder before this ever sees it
+            logger.error(f"Export failed unexpectedly: {err}")
+            self._set_feedback("Export failed, nothing was written. See script editor for detail.", self.COLOR_BAD)
+            return
+        finally:
+            progress.close()
+            self.commit_btn.setEnabled(was_commit_enabled)
+
+        m = result["manifest"]
+        summary = f"Exported {len(m['assets'])} assets to {result['folder']}."
+        if m["not_exported"]:
+            summary += f" {len(m['not_exported'])} left out (lights, referenced, too-long paths), listed in the manifest."
+        if result["clashes"]:
+            summary += f" {len(result['clashes'])} share a name with another asset and will be flagged on import."
+        if m["source"]["unsaved_changes"]:
+            summary += " The scene had unsaved changes, so this is what's in Maya right now."
+        tone = self.COLOR_WARN if (result["clashes"] or m["not_exported"]) else self.COLOR_GOOD
+        self._set_feedback(summary, tone)
+        self.statusBar().showMessage("Export done.")
+        logger.info(f"Export written to {result['folder']}")
 
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         # clears the tree's row highlight when focus leaves it. the
