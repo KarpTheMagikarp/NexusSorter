@@ -5,19 +5,22 @@
 
 <img src="docs/nexus_demo.gif" alt="Nexus Sorter collapsing a messy Outliner into category folders" width="100%">
 
-Check out the full demo on YouTube!
+Check out the full demo on YouTube here!
 
 <a href="https://www.youtube.com/watch?v=UKnFajqR9Po"><img src="docs/video-thumb.jpg" alt="Play the Nexus Sorter demo video on YouTube" width="100%"></a>
 
-If you've ever had to work on a scene where the Outliner is just an
-overwhelming wall of random names, you know how much time goes into cleaning
-it up before you can actually work on the cool things! So the goal of this
-project was to make that part painless. Rigs stay exactly how they are,
-anything it can't place gets flagged so you can decide where it goes yourself,
-and since every change is undoable nothing should ever get wiped or deleted.
-Sorting is still the main thing it does, but I figured sending the sorted
-scene straight into Unreal would be a nice bonus and less of a headache, so I
-added that at the end too. Enjoy!
+Nexus Sorter is a free Maya tool that goes through your scene and sorts
+everything into the essential groups like characters, props, environment,
+lighting and VFX for you. If you've ever had to work on a scene where the
+Outliner is just an overwhelming wall of random names, you know how much time
+goes into cleaning it up before you can actually work on the cool things! So
+the goal of this project was to make that part painless. In this tool, rigs
+stay exactly how they are, and anything it can't place gets flagged so you can
+decide where it goes yourself, and since every change is undoable nothing
+should ever get wiped or deleted. Of course sorting is still the main thing it
+does, but I figured sending the sorted scene straight into Unreal would be a
+nice bonus and less of a headache, so I wanted to add that at the end too. I
+hope this could be of use to anyone who needs it. Enjoy!
 
 Under the hood it reads what an asset actually is (joints, skinClusters, light
 and sim shapes, shared materials, naming prefixes), renames it to a consistent
