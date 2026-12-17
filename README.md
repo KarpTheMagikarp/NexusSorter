@@ -3,11 +3,11 @@
 **A free Maya tool that sorts a messy scene into clean category folders
 (Characters, Props, Environment, VFX, Lighting).**
 
-![Nexus Sorter collapsing a messy Outliner into category folders](docs/nexus_demo.gif)
+<img src="docs/nexus_demo.gif" alt="Nexus Sorter collapsing a messy Outliner into category folders" width="100%">
 
 Check out the full demo on YouTube!
 
-<a href="https://www.youtube.com/watch?v=UKnFajqR9Po"><img src="docs/video-thumb.jpg" alt="Play the Nexus Sorter demo video on YouTube"></a>
+<a href="https://www.youtube.com/watch?v=UKnFajqR9Po"><img src="docs/video-thumb.jpg" alt="Play the Nexus Sorter demo video on YouTube" width="100%"></a>
 
 If you've ever had to work on a scene where the Outliner is just an
 overwhelming wall of random names, you know how much time goes into cleaning
