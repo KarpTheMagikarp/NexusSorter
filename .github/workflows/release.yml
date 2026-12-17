@@ -1,0 +1,58 @@
+name: release
+
+# zips the tool and attaches it when a v* tag is pushed, so publishing a
+# release on the site is all it takes. same flow as ArmyOfOne
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:      # trial run, the zip comes back as an artifact
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install pytest
+      - run: pytest -q
+
+      # a tag cut before the pyproject bump would ship a zip claiming the old version
+      - name: Check version
+        if: github.ref_type == 'tag'
+        run: |
+          v=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "pyproject says $v but the tag is $GITHUB_REF_NAME"; exit 1; fi
+
+      # only what an artist needs. one NexusSorter folder so the installer and
+      # the unreal script find their siblings
+      - name: Zip
+        run: |
+          name="NexusSorter-${GITHUB_REF_NAME}"
+          [ "$GITHUB_REF_TYPE" = "tag" ] || name="NexusSorter-trial"
+          git archive --format=zip --prefix=NexusSorter/ -o "$name.zip" HEAD \
+            drag_to_install_nexus.py nexus_sorter nexus_config.json unreal README.md
+          unzip -l "$name.zip"
+          echo "ZIP=$name.zip" >> "$GITHUB_ENV"
+
+      - if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexusSorter-trial
+          path: ${{ env.ZIP }}
+          retention-days: 7
+
+      # pinned like ArmyOfOne's. append so the notes written on the site stay as they are
+      - if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
+        with:
+          files: ${{ env.ZIP }}
+          append_body: true
