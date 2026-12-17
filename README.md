@@ -1,6 +1,12 @@
-# Nexus Heuristic Sorter
+# Nexus Sorter
 
-A Maya tool that sorts a messy scene into clean category folders (Characters, Props, Environment, VFX, Lighting). It reads what an asset actually is (joints, skinClusters, light and sim shapes, shared materials, naming prefixes), renames it to a consistent convention, and shows you the whole plan before anything moves.
+![Nexus Sorter collapsing a messy Outliner into category folders](docs/nexus_demo.gif)
+
+A free Maya tool that sorts a messy scene into clean category folders (Characters, Props, Environment, VFX, Lighting). It reads what an asset actually is (joints, skinClusters, light and sim shapes, shared materials, naming prefixes), renames it to a consistent convention, and shows you the whole plan before anything moves.
+
+<a href="https://youtu.be/UKnFajqR9Po"><img src="https://img.youtube.com/vi/UKnFajqR9Po/maxresdefault.jpg" alt="Watch the full Nexus Sorter demo on YouTube" width="560"></a>
+
+Full demo on YouTube (1:18).
 
 ## Install
 
@@ -17,6 +23,16 @@ No restart needed. Dragging it in again updates an existing install.
 1. Click **Analyze** to preview the plan. Nothing in the scene changes yet.
 2. Review the tree. Right-click a row (or click the arrow in Destination) to reassign it.
 3. Click **Commit Changes**.
+
+## Bonus: export to Unreal
+
+Sorting is the main job, but once a scene is sorted you can send it straight into Unreal Engine 5.
+
+1. In Maya, click **Export for Engine...**. It writes a `NexusExport_` folder with the FBXs and a manifest.
+2. In Unreal, turn on the **Python Editor Script Plugin**, add this repo's `unreal` folder under **Project Settings > Plugins > Python > Additional Paths**, and restart the editor.
+3. Go to **Tools > Nexus Sorter > Import Latest Nexus Export**. You get the full plan first, including anything with a suspicious scale, and nothing imports until you say yes.
+
+It only ever adds. Everything lands under `/Game/Nexus` and existing assets are never touched, so deleting that one folder puts the project back how it was.
 
 ## Safety
 
@@ -47,10 +63,6 @@ To teach the sorter your studio's words, add them under `category_keywords`. The
 3. **When it can't tell, it asks.** A name that points two ways or nowhere goes to Manual Assignment instead of a guess.
 4. **It remembers you.** A manual reassignment, or an asset you dragged into a different category folder yourself, keeps that category on every later run.
 
-## Performance
-
-Analyze runs one pass over the scene, so cost grows with the number of objects instead of with its square. Shared-material and sibling lookups used to be re-done for every object. Profiled on a simulated 1,000-piece kit sharing one material, that check alone went from about 1,000,000 Maya calls to about 2,000, with identical results. Lookups are cached for a single Analyze and thrown away after, so a changed scene never gets a stale answer.
-
 ## Troubleshooting
 
 **"Access is denied" / WinError 5 during install.** Your Documents folder is probably synced by OneDrive or protected by Windows Security's *Controlled folder access*. The installer falls back to `%LOCALAPPDATA%\NexusSorter` on its own and tells you when it did. If both locations are blocked, pause OneDrive sync or allow `maya.exe` under *Controlled folder access*, then drag the installer in again.
@@ -58,6 +70,10 @@ Analyze runs one pass over the scene, so cost grows with the number of objects i
 **Still getting the same install error after updating.** Maya 2022 and newer cache a dropped script for the rest of the session, so dragging in a new installer can quietly run an older one you dropped earlier. Restart Maya once and drag the new installer in again. Current installers clear themselves from that cache, so this only bites when upgrading from an older one.
 
 **The shelf button is missing.** Drag the installer in again. It replaces the button rather than duplicating it.
+
+## Performance
+
+Analyze runs one pass over the scene, so cost grows with the number of objects instead of with its square. Shared-material and sibling lookups used to be re-done for every object. Profiled on a simulated 1,000-piece kit sharing one material, that check alone went from about 1,000,000 Maya calls to about 2,000, with identical results. Lookups are cached for a single Analyze and thrown away after, so a changed scene never gets a stale answer.
 
 ## Running the tests
 
