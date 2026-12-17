@@ -24,7 +24,8 @@ hope this could be of use to anyone who needs it. Enjoy!
 
 Under the hood it reads what an asset actually is (joints, skinClusters, light
 and sim shapes, shared materials, naming prefixes), renames it to a consistent
-convention, and shows you the whole plan before anything moves.
+convention, and of course shows you the entire plan before anything gets
+committed.
 
 ## Install
 
