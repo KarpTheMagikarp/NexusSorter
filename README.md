@@ -1,7 +1,7 @@
 # Nexus Sorter
 
-**A free Maya tool that sorts a messy scene into clean category folders
-(Characters, Props, Environment, VFX, Lighting).**
+**A free Maya tool that sorts messy scenes into organized category folders!
+(Characters, Props, Environment, VFX, Lighting)**
 
 <img src="docs/nexus_demo.gif" alt="Nexus Sorter collapsing a messy Outliner into category folders" width="100%">
 
@@ -9,23 +9,20 @@ Check out the full demo on YouTube here!
 
 <a href="https://www.youtube.com/watch?v=UKnFajqR9Po"><img src="docs/video-thumb.jpg" alt="Play the Nexus Sorter demo video on YouTube" width="100%"></a>
 
-Nexus Sorter is a free Maya tool that goes through your scene and sorts
-everything into the essential groups like characters, props, environment,
-lighting and VFX for you. If you've ever had to work on a scene where the
-Outliner is just an overwhelming wall of random names, you know how much time
-goes into cleaning it up before you can actually work on the cool things! So
-the goal of this project was to make that part painless. In this tool, rigs
-stay exactly how they are, and anything it can't place gets flagged so you can
-decide where it goes yourself, and since every change is undoable nothing
-should ever get wiped or deleted. Of course sorting is still the main thing it
-does, but I figured sending the sorted scene straight into Unreal would be a
-nice bonus and less of a headache, so I wanted to add that at the end too. I
-hope this could be of use to anyone who needs it. Enjoy!
+If you've ever opened a scene and the Outliner is just an overwhelming wall of
+random names, you know how much time goes into cleaning it up before you can
+actually work on the cool things! I wanted to make that part painless. Rigs stay
+exactly how they are, and if it has trouble placing something it'll flag it so
+you can decide where it goes yourself. You can undo the sorting too, so nothing
+should ever get wiped or deleted unless you confirm it. Sorting is still the
+main thing it does, but getting a scene into Unreal can also be a headache, so I
+made it so you can send it straight there from the tool. I hope this could be of
+use to anyone who needs it. Enjoy!
 
-Under the hood it reads what an asset actually is (joints, skinClusters, light
-and sim shapes, shared materials, naming prefixes), renames it to a consistent
-convention, and of course shows you the entire plan before anything gets
-committed.
+Under the hood it pretty much looks at what an asset actually is, like its
+joints, skinClusters, lights, sim shapes, shared materials and naming prefixes,
+and then renames it so everything's consistent. You'll see all of it in the
+preview tree before you commit anything.
 
 ## Install
 
@@ -33,40 +30,42 @@ committed.
 2. Drag `drag_to_install_nexus.py` into the Maya viewport.
 3. Click the **NexusSorter** button on the **Custom** shelf.
 
-No restart needed. Dragging it in again updates an existing install.
+If there's ever a new version, just drag it in again and it'll update. You shouldn't have to restart Maya.
 
-**Requirements:** Maya 2022 or newer (PySide2 or PySide6, both handled). No extra Python packages, no compiled code.
+**Requirements:** Maya 2022 or newer. You don't need to install anything else.
 
 ## Using it
 
-1. Click **Analyze** to preview the plan. Nothing in the scene changes yet.
-2. Review the tree. Right-click a row (or click the arrow in Destination) to reassign it.
-3. Click **Commit Changes**.
+1. Click **Analyze** and it'll show you where everything would go. Nothing in your scene changes yet.
+2. Look through the tree. If something's in the wrong place, right-click it (or click the arrow in Destination) to change it.
+3. Click **Commit Changes** when you're happy with it.
 
-## Bonus: export to Unreal
+## DCC-to-engine workflow: Maya to Unreal
 
-Sorting is the main job, but once a scene is sorted you can send it straight into Unreal Engine 5.
+Once your scene is sorted you can send it straight into Unreal Engine 5. It brings your meshes and rigs over, but materials, textures and animation are still up to you.
 
-1. In Maya, click **Export for Engine...**. It writes a `NexusExport_` folder with the FBXs and a manifest.
-2. In Unreal, turn on the **Python Editor Script Plugin**, add this repo's `unreal` folder under **Project Settings > Plugins > Python > Additional Paths**, and restart the editor.
-3. Go to **Tools > Nexus Sorter > Import Latest Nexus Export**. You get the full plan first, including anything with a suspicious scale, and nothing imports until you say yes.
+1. In Maya, click **Export for Engine...** and it'll make a `NexusExport_` folder with your FBXs and a manifest file that Unreal reads.
+2. In Unreal, turn on the **Python Editor Script Plugin**. Then add this repo's `unreal` folder under **Project Settings > Plugins > Python > Additional Paths** and restart the editor.
+3. Go to **Tools > Nexus Sorter > Import Latest Nexus Export**. It'll show you everything it's about to bring in first, and it'll point out anything with a weird scale. Nothing gets imported until you say yes.
 
-It only ever adds. Everything lands under `/Game/Nexus` and existing assets are never touched, so deleting that one folder puts the project back how it was.
+Everything goes into `/Game/Nexus` and it won't touch any assets you already have, so if you change your mind you can just delete that folder.
 
 ## Safety
 
-- Analyze never touches the scene.
-- Referenced and locked nodes are never moved or renamed.
-- Rigs and sims are moved as a whole and never renamed internally or frozen.
-- A rig is never split. If a skinned mesh's skeleton sits outside its group (a Blender armature next to its mesh, say), nothing moves and it's listed under Skipped with the reason.
-- Leftover folders are moved to `GRP_DEPRECATED_FOLDERS`, not deleted.
-- Permanent deletion only happens from the Advanced purge drawer, behind a confirm checkbox, and writes a JSON manifest of what it removed first.
+I know letting a tool touch your scene can be scary, so here's what it will and won't do:
+
+- Analyze doesn't change anything, it's only a preview.
+- Referenced and locked nodes are left alone.
+- Rigs and sims get moved as one piece. Nothing inside them gets renamed or frozen.
+- If a mesh's skeleton is sitting outside of its group (this can happen with Blender armatures), it won't move any of it, so your rig doesn't get split up. You'll see it under Skipped with the reason why.
+- Leftover folders go into `GRP_DEPRECATED_FOLDERS` instead of getting deleted.
+- The only place you can permanently delete something is the Advanced purge drawer. You have to check a box to confirm it, and it saves a list of what it's removing first.
 
 ## Studio config
 
-`nexus_config.json` maps naming prefixes to folders and sets how long quarantined folders are kept before they can be purged. Delete it to run on the built-in defaults.
+If your studio has its own naming prefixes, you can match them to folders in `nexus_config.json`. It's also where you set how long leftover folders stick around before you're able to purge them. If you delete the file it'll just go back to the defaults.
 
-To teach the sorter your studio's words, add them under `category_keywords`. These extend the built-in list, they don't replace it:
+You can also teach it your own words under `category_keywords`. These get added on top of the ones it already knows:
 
 ```json
 "category_keywords": {
@@ -75,24 +74,24 @@ To teach the sorter your studio's words, add them under `category_keywords`. The
 }
 ```
 
-## How it decides
+## How it decides where things go
 
-1. **What the asset is.** Lights, sim shapes and skeletons are checked first. Anything with a skeleton or skinCluster is rig shielded: moved as one unit, never renamed internally, never frozen.
-2. **What it's called.** Studio prefixes like `CH_` win outright. Otherwise the folder with the most matching words wins. A rigged asset only leaves Characters when its name clearly says something else, like a rigged tapestry going to Environment.
-3. **When it can't tell, it asks.** A name that points two ways or nowhere goes to Manual Assignment instead of a guess.
-4. **It remembers you.** A manual reassignment, or an asset you dragged into a different category folder yourself, keeps that category on every later run.
+1. **It checks what the asset is first.** It looks for lights, sims and skeletons before anything else. If something has a skeleton or a skinCluster it gets treated as a rig, so it only ever moves as one piece.
+2. **Then it checks the name.** Prefixes like `CH_` always win. If there isn't one, it goes with whichever folder matches the most words. Rigs go into Characters unless the name clearly says it's something else, like a rigged tapestry going to Environment.
+3. **If it's not sure, it asks you.** Anything it can't figure out goes to Manual Assignment instead of it guessing.
+4. **It remembers what you picked.** If you move something to a different category yourself, it'll stay there the next time you run it.
 
 ## Troubleshooting
 
-**"Access is denied" / WinError 5 during install.** Your Documents folder is probably synced by OneDrive or protected by Windows Security's *Controlled folder access*. The installer falls back to `%LOCALAPPDATA%\NexusSorter` on its own and tells you when it did. If both locations are blocked, pause OneDrive sync or allow `maya.exe` under *Controlled folder access*, then drag the installer in again.
+**"Access is denied" / WinError 5 when installing.** This is usually OneDrive syncing your Documents folder, or the *Controlled folder access* setting in Windows Security. The installer will try `%LOCALAPPDATA%\NexusSorter` instead and let you know if it did. If that's blocked too, pause OneDrive or allow `maya.exe` under *Controlled folder access*, then drag the installer in again.
 
-**Still getting the same install error after updating.** Maya 2022 and newer cache a dropped script for the rest of the session, so dragging in a new installer can quietly run an older one you dropped earlier. Restart Maya once and drag the new installer in again. Current installers clear themselves from that cache, so this only bites when upgrading from an older one.
+**Still getting the same error after updating.** Maya 2022 and newer can hold onto the old installer until you close it. Restart Maya once and drag the new one in again. This should only happen if you're coming from an older version.
 
-**The shelf button is missing.** Drag the installer in again. It replaces the button rather than duplicating it.
+**The shelf button is missing.** Just drag the installer in again and it'll put it back. You won't end up with two of them.
 
 ## Performance
 
-Analyze runs one pass over the scene, so cost grows with the number of objects instead of with its square. Shared-material and sibling lookups used to be re-done for every object. Profiled on a simulated 1,000-piece kit sharing one material, that check alone went from about 1,000,000 Maya calls to about 2,000, with identical results. Lookups are cached for a single Analyze and thrown away after, so a changed scene never gets a stale answer.
+Big scenes used to be a lot slower because it was checking the same materials over and over for every object. Now it only looks them up once each time you click Analyze. On a simulated scene with 1,000 pieces sharing one material, that check went from about 1,000,000 Maya calls to about 2,000, and the results were the same. It also starts fresh every time you click Analyze, so it won't be going off an old version of your scene.
 
 ## Running the tests
 
@@ -101,4 +100,4 @@ pip install pytest
 pytest
 ```
 
-The tests stub out Maya and Qt, so they run on any machine without Maya installed.
+You don't need Maya installed to run these, since the tests use stand-ins for Maya and Qt.
