@@ -91,7 +91,7 @@ You can also teach it your own words under `category_keywords`. These get added 
 
 ## Performance
 
-Big scenes used to be a lot slower because it was checking the same materials over and over for every object. Now it only looks them up once each time you click Analyze. On a simulated scene with 1,000 pieces sharing one material, that check went from about 1,000,000 Maya calls to about 2,000, and the results were the same. It also starts fresh every time you click Analyze, so it won't be going off an old version of your scene.
+I wanted this to hold up on big scenes too, so it got tested on a fake one with 1,000 pieces all sharing the same material. Checking those used to take around 1,000,000 Maya calls, and now it's about 2,000.
 
 ## Running the tests
 
