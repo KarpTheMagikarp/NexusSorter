@@ -91,7 +91,7 @@ You can also teach it your own words under `category_keywords`. These get added 
 
 ## Performance
 
-I wanted this to hold up on big scenes too, so it got tested on a fake one with 1,000 pieces all sharing the same material. Checking those used to take around 1,000,000 Maya calls, and now it's about 2,000.
+I'm aware some scenes can be huge with the amount of assets that need to be sorted, so this should be able to hold up on those too! It got tested on a fake one with 1,000 pieces all sharing the same material. Checking those used to take around 1,000,000 Maya calls, and now it's about 2,000.
 
 ## Running the tests
 
